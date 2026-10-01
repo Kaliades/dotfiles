@@ -254,19 +254,9 @@ _zellij_active="${XDG_CACHE_HOME:-$HOME/.cache}/zellij-active.kdl"
 [[ -f $_zellij_active ]] && export ZELLIJ_CONFIG_FILE="$_zellij_active"
 unset _zellij_active
 
-# herdr — motyw jedzie z generowanego ~/.config/herdr/config.toml (skrypt `theme`
-# robi go z stowowanego config.template.toml). Celowo BEZ HERDR_CONFIG_PATH:
-# serwer herdr zamraża ENV przy starcie, więc herdr odpalony ze starej zakładki
-# albo spoza zsh gubił motyw. Tu tylko seed świeżej maszyny (stow bez `theme`),
-# żeby herdr nie wystartował na własnych defaultach (prefix ctrl+b, zero bindów).
-_herdr_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml"  # herdr honoruje XDG
-[[ -f $_herdr_cfg || ! -f ~/.config/herdr/config.template.toml ]] \
-  || { mkdir -p "${_herdr_cfg:h}" && cp ~/.config/herdr/config.template.toml "$_herdr_cfg" } 2>/dev/null
-unset _herdr_cfg
-
-# SSH agent na maszynach zdalnych — przeniesiony do .zshenv, bo `herdr --remote`
-# startuje serwer przez nieinteraktywne `ssh <target> <komenda>` i .zshrc się tam
-# nie wykonuje (szczegóły w komentarzu w zshrc/.zshenv).
+# SSH agent na maszynach zdalnych — siedzi w .zshenv, bo narzędzia startujące
+# serwer przez nieinteraktywne `ssh <target> <komenda>` nie wykonują .zshrc
+# (szczegóły w komentarzu w zshrc/.zshenv).
 
 # Sekrety (upewnij się: chmod 600 ~/.secrets)
 [[ -f ~/.secrets ]] && source ~/.secrets

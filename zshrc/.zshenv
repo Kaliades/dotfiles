@@ -12,18 +12,18 @@
 
 # SSH agent na maszynach zdalnych (na macOS launchd ogarnia agenta sam):
 # stabilna ścieżka do forwardowanego socketu, żeby shelle w długo żyjącej sesji
-# multipleksera (Zellij, herdr) przeżywały reconnect — SSH_AUTH_SOCK zmienia się
+# multipleksera (Zellij) przeżywały reconnect — SSH_AUTH_SOCK zmienia się
 # przy każdym logowaniu, a serwer sesji zamraża swoją wartość przy starcie.
 # Świeży login ma żywy socket → odświeża symlink; shell w sesji ma martwą starą
 # wartość → warunek nie przechodzi i tylko przestawia się na symlink.
 #
-# DLACZEGO .zshenv, A NIE .zshrc: `herdr --remote` nie robi interaktywnego loginu —
-# odpala serwer i sondy przez `ssh <target> <komenda>`, czyli nieinteraktywny,
-# nie-login shell, który źródłuje TYLKO ten plik. To jedyne miejsce na tej ścieżce
-# widzące żywy socket; panele herdra (interaktywne) mają już tylko martwą wartość,
-# więc gdyby fix został w .zshrc, symlink nikt by nie odświeżył i `ssh-add -l`
-# w panelu zwracał „Error connecting to agent". Zellij tego nie ujawniał, bo tam
-# zawsze najpierw jest `ssh vibe` (login shell → .zshrc).
+# DLACZEGO .zshenv, A NIE .zshrc: narzędzie, które stawia zdalny serwer sesji przez
+# `ssh <target> <komenda>` (nieinteraktywny, nie-login shell), źródłuje TYLKO ten
+# plik — i to jedyny moment na tej ścieżce widzący żywy socket. Panele w gotowej
+# sesji są interaktywne, ale mają już wyłącznie martwą, zamrożoną wartość, więc
+# z fixem w .zshrc symlinka nikt by nie odświeżył i `ssh-add -l` zwracał
+# „Error connecting to agent". Zellij tego nie ujawniał, bo tam zawsze najpierw
+# jest `ssh vibe` (login shell → .zshrc).
 if [[ -n "$SSH_CONNECTION" ]]; then
   if [[ -n "$SSH_AUTH_SOCK" && -S "$SSH_AUTH_SOCK" && "$SSH_AUTH_SOCK" != "$HOME/.ssh/ssh_auth_sock" ]]; then
     ln -sf "$SSH_AUTH_SOCK" "$HOME/.ssh/ssh_auth_sock"

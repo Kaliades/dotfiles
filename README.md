@@ -29,7 +29,6 @@ Na maszynie z już zainstalowanym Homebrew i Oh My Zsh wystarczy `brew install s
 |-------------|---------------------------------------------------------|
 | `ghostty`   | Konfiguracja terminala Ghostty                          |
 | `zellij`    | Konfiguracja multipleksera Zellij                       |
-| `herdr`     | Konfiguracja herdr (workspace manager dla agentów AI) — prefix `Ctrl+A`, bindy przeniesione z Zellija |
 | `git`       | `.gitconfig` (delta, side-by-side, split tożsamości) + Lazygit (język UI + delta) |
 | `zshrc`     | Zsh + Oh My Zsh + lazy-loaded NVM/pyenv; funkcje `work` (attach do Zellija), `claudet`/`zt` (nowy tab Zellija) i `wt` (git worktree z fzf) |
 | `starship`  | Prompt Starship (cross-shell, jedyny prompt)            |
