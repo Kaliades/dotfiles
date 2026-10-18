@@ -6,7 +6,7 @@ return {
         explorer = {
           hidden = true,
           ignored = true,
-          auto_close = true,
+          auto_close = false, -- explorer zostaje otwarty po wyborze pliku
         },
         files = {
           hidden = true,
