@@ -48,8 +48,6 @@ brew "supabase"
 brew "tailscale"
 # Extremely fast Python package installer and resolver, written in Rust
 brew "uv"
-# Pluggable terminal workspace, with terminal multiplexer as the base feature
-brew "zellij"
 # Incredibly fast JavaScript runtime, bundler, transpiler and package manager - all in one.
 brew "oven-sh/bun/bun", trusted: true
 # A CLI tool to build for the Shopify platform

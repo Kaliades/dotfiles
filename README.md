@@ -28,10 +28,9 @@ Na maszynie z już zainstalowanym Homebrew i Oh My Zsh wystarczy `brew install s
 | Pakiet      | Co zawiera                                              |
 |-------------|---------------------------------------------------------|
 | `ghostty`   | Konfiguracja terminala Ghostty                          |
-| `zellij`    | Konfiguracja multipleksera Zellij                       |
 | `herdr`     | Konfiguracja herdr (workspace manager dla agentów AI) — szablon z prefixem `Ctrl+Space`; motyw przełącza `theme`, ustawienia z Settings → repo przez `herdr-save` |
 | `git`       | `.gitconfig` (split tożsamości) + Lazygit (język UI) |
-| `zshrc`     | Zsh + Oh My Zsh + lazy-loaded NVM/pyenv; funkcje `work` (attach do Zellija), `claudet`/`zt` (nowy tab Zellija) i `wt` (git worktree z fzf) |
+| `zshrc`     | Zsh + Oh My Zsh + lazy-loaded NVM/pyenv; funkcja `wt` (git worktree z fzf) |
 | `starship`  | Prompt Starship (cross-shell, jedyny prompt)            |
 | `nvim`      | Neovim z LazyVim                                        |
 | `aerospace` | Konfiguracja AeroSpace (tiling WM)                      |

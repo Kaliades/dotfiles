@@ -19,8 +19,8 @@ status_indicators = "symbols"
 [theme]
 name = "catppuccin"
 # Celowo false — motywem steruje wyłącznie `theme`. auto_switch pyta terminal HOSTA
-# o jasność, a Ghostty na macOS raportuje jasność SYSTEMU (ta sama pułapka co sloty
-# theme_dark/theme_light w Zelliju).
+# o jasność, a Ghostty na macOS raportuje jasność SYSTEMU, nie motywu terminala
+# (np. jasny macOS + `theme day` → herdr wciskałby jasny motyw).
 auto_switch = false
 
 [keys]

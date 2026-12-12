@@ -125,51 +125,6 @@ serve() { python3 -m http.server "${1:-8000}"; }
 # Znajdź plik po nazwie
 ff() { find . -type f -iname "*$1*" 2>/dev/null; }
 
-# work — wejdź do Zellija: attach do sesji "main", utwórz jeśli nie istnieje.
-# Ręczny odpowiednik dawnego auto-attacha z configu Ghostty (command = zellij
-# attach -c main) — teraz Ghostty startuje goły shell, a do Zellija wchodzisz
-# świadomie tą komendą.
-work() {
-  command -v zellij >/dev/null || { print -u2 "work: brak zellij w PATH"; return 127 }
-  [[ -n "$ZELLIJ" ]] && { print -u2 "work: już jesteś w Zelliju"; return 1 }
-  zellij attach -c main
-}
-
-# claudet — odpal Claude'a w nowym tabie Zellija.
-# UWAGA: nie moze byc aliasem ani uzywac samego "claude" jako commandu, bo
-# `zellij action new-tab -- <cmd>` spawnuje proces uzywajac PATH-u zellij-servera
-# (zamrozonego w momencie startu sesji), a nie PATH-u Twojego shella. Server
-# czesto nie ma ~/.local/bin -> claude command not found -> tab otwiera sie pusty.
-# Dwa fixy:
-#   1) Rezolwuj binarke tu (w shellu wywolujacym, gdzie .zshrc juz poprawil PATH)
-#      i podaj absolutna sciezke -> binarka sie odpala.
-#   2) Przekaz PATH przez `env`, bo claude sprawdza wewnetrznie czy ~/.local/bin
-#      jest w PATH i bez tego wypluwa ostrzezenie "Native installation exists
-#      but ~/.local/bin is not in your PATH".
-claudet() {
-  local bin name
-  bin="$(command -v claude 2>/dev/null)"
-  [[ -z "$bin" ]] && { print -u2 "claudet: claude nie znaleziony w PATH"; return 127 }
-  name="$*"
-  if [[ -z "$name" ]]; then
-    zellij action new-tab --close-on-exit --cwd "$PWD" -- /usr/bin/env "PATH=$PATH" "$bin"
-  else
-    zellij action new-tab --close-on-exit --cwd "$PWD" --name "$name" -- /usr/bin/env "PATH=$PATH" "$bin"
-  fi
-}
-
-# zt — nowy tab Zellija z nazwa. Uzycie: `zt Nowy Tab` albo `zt`.
-# Bez argumentu otwiera nienazwany tab. Tu PATH server-a nie ma znaczenia, bo
-# nie odpalamy customowego commandu (tylko domyslny shell wg zellij config).
-zt() {
-  local name="$*"
-  if [[ -z "$name" ]]; then
-    zellij action new-tab --cwd "$PWD"
-  else
-    zellij action new-tab --cwd "$PWD" --name "$name"
-  fi
-}
-
 # wt — zarządzanie git worktree. fzf-picker + subkomendy.
 # Nowe worktree lądują w ../<repo>.worktrees/<branch> (katalog-siostra repo),
 # liczone zawsze od GŁÓWNEGO worktree (pierwsza linia `git worktree list`),
@@ -240,19 +195,6 @@ _theme_bat() { cat ~/.config/theme-bat 2>/dev/null || echo "Catppuccin Mocha"; }
 _theme_refresh_bat() { export BAT_THEME="$(_theme_bat)"; }
 _theme_refresh_bat
 autoload -Uz add-zsh-hook && add-zsh-hook precmd _theme_refresh_bat
-
-# Zellij — config przekierowany na lokalny, generowany plik (~/.cache/zellij-active.kdl),
-# w którym `theme` podmienia linię `theme "..."` (pełne 3 motywy, jak starship niżej).
-# Zellij obserwuje ten plik → żywe sesje przemalowują się same, bez zellij action.
-# Celowo BEZ slotów theme_dark/theme_light w configu: z oboma slotami Zellij przy
-# każdym attachu pyta terminal HOSTA o jasność i sam przełącza motyw — Ghostty
-# raportuje jasność SYSTEMU macOS, więc attach po SSH wciskał gruvbox-light.
-# Świeża maszyna: seed kopią szablonu (default catppuccin-mocha); brak szablonu
-# (pakiet zellij niestowowany) → zmienna nieustawiona, zellij na swoich defaultach.
-_zellij_active="${XDG_CACHE_HOME:-$HOME/.cache}/zellij-active.kdl"
-[[ -f $_zellij_active ]] || { mkdir -p "${_zellij_active:h}" && cp ~/.config/zellij/config.kdl "$_zellij_active" 2>/dev/null }
-[[ -f $_zellij_active ]] && export ZELLIJ_CONFIG_FILE="$_zellij_active"
-unset _zellij_active
 
 # herdr — motyw jedzie z ~/.config/herdr/config.toml (per-urządzenie, POZA repo),
 # w którym `theme` podmienia linię `name = `. Celowo BEZ HERDR_CONFIG_PATH: serwer
