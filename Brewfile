@@ -83,8 +83,6 @@ cask "raycast"
 cask "spotify"
 # Dictation tool including LLM reformatting
 cask "superwhisper"
-# To-do & task list manager
-cask "ticktick"
 npm "corepack"
 npm "pnpm"
 npm "typescript-language-server"
