@@ -1,0 +1,29 @@
+## herdr — SZABLON (repo → stowowany jako ~/.config/herdr/config.template.toml).
+## herdr czyta WYŁĄCZNIE ~/.config/herdr/config.toml (per-urządzenie, POZA repo):
+## install.sh / .zshrc zasiewają go kopią tego pliku, `theme` podmienia w nim linię
+## `name = "..."` W MIEJSCU, a herdr sam dopisuje tam zmiany z Settings (prefix+s).
+## Zmiany z Settings → repo: `herdr-save` (nadpisuje ten plik; linie `## ` regeneruje).
+## Pełna lista opcji: herdr --default-config
+
+onboarding = false
+
+[ui.toast]
+delivery = "herdr"
+
+[ui.sound]
+enabled = false
+
+[ui]
+status_indicators = "symbols"
+
+[theme]
+name = "catppuccin"
+# Celowo false — motywem steruje wyłącznie `theme`. auto_switch pyta terminal HOSTA
+# o jasność, a Ghostty na macOS raportuje jasność SYSTEMU (ta sama pułapka co sloty
+# theme_dark/theme_light w Zelliju).
+auto_switch = false
+
+[keys]
+# Ctrl+Space zamiast domyślnego ctrl+b. NIE ctrl+a: Ghostty mapuje Cmd+← na \x01 (= Ctrl+A),
+# więc „początek linii" wchodziłby w tryb prefiksowy herdra zamiast do zsh.
+prefix = "ctrl+space"

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# herdr-save — przenosi lokalne ustawienia herdra do szablonu w repo.
+#
+# herdr czyta i SAM ZAPISUJE (Settings, prefix+s) wyłącznie ~/.config/herdr/config.toml,
+# który jest per-urządzenie i POZA repo (patrz nagłówek szablonu). Zmiany z Settings
+# zostają więc lokalnie, dopóki nie odpalisz tego skryptu.
+#
+# Co robi: kopiuje config.toml do stowowanego szablonu (zapis PRZEZ symlink → plik w repo),
+# normalizując linię `name = "..."` do defaultu świeżej maszyny — dzięki temu
+# przełączanie motywu (`theme`) nie zostawia szumu w `git diff`, widać tylko realne zmiany.
+# Linie nagłówka (`## `) są zawsze regenerowane, więc przetrwają nawet, gdyby herdr
+# zgubił komentarze przy własnym zapisie.
+set -euo pipefail
+
+ACTIVE="${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml"
+TEMPLATE="$HOME/.config/herdr/config.template.toml"   # symlink ze stowa → repo
+DEFAULT_THEME="catppuccin"   # = default reszty stacku na świeżej maszynie (przed pierwszym `theme`)
+
+[ -f "$ACTIVE" ] || { echo "herdr-save: brak $ACTIVE" >&2; exit 1; }
+[ -L "$TEMPLATE" ] || { echo "herdr-save: $TEMPLATE nie jest symlinkiem ze stowa (pakiet herdr niestowowany?)" >&2; exit 1; }
+
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+
+cat > "$tmp" <<'EOF'
+## herdr — SZABLON (repo → stowowany jako ~/.config/herdr/config.template.toml).
+## herdr czyta WYŁĄCZNIE ~/.config/herdr/config.toml (per-urządzenie, POZA repo):
+## install.sh / .zshrc zasiewają go kopią tego pliku, `theme` podmienia w nim linię
+## `name = "..."` W MIEJSCU, a herdr sam dopisuje tam zmiany z Settings (prefix+s).
+## Zmiany z Settings → repo: `herdr-save` (nadpisuje ten plik; linie `## ` regeneruje).
+## Pełna lista opcji: herdr --default-config
+
+EOF
+
+grep -v '^## ' "$ACTIVE" \
+  | sed "s/^name = .*/name = \"$DEFAULT_THEME\"/" \
+  | sed '/./,$!d' >> "$tmp"   # bez pustych linii na początku (po wyciętym nagłówku)
+
+# `cat >` zamiast `mv`: pisze PRZEZ symlink do pliku w repo, symlink zostaje.
+cat "$tmp" > "$TEMPLATE"
+
+repo="$(git -C "$(dirname "$(readlink -f "$TEMPLATE")")" rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -n "$repo" ] && [ -z "$(git -C "$repo" status --porcelain -- "$(readlink -f "$TEMPLATE")")" ]; then
+  echo "✓ szablon herdra aktualny — brak zmian"
+else
+  echo "✓ zapisano do szablonu herdra${repo:+ — zobacz: git -C $repo diff}"
+fi
