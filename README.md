@@ -28,14 +28,13 @@ Na maszynie z już zainstalowanym Homebrew i Oh My Zsh wystarczy `brew install s
 | Pakiet      | Co zawiera                                              |
 |-------------|---------------------------------------------------------|
 | `ghostty`   | Konfiguracja terminala Ghostty                          |
-| `herdr`     | Konfiguracja herdr (workspace manager dla agentów AI) — szablon z prefixem `Ctrl+Space`; motyw przełącza `theme`, ustawienia z Settings → repo przez `herdr-save` |
 | `git`       | `.gitconfig` (split tożsamości) + Lazygit (język UI) |
 | `zshrc`     | Zsh + Oh My Zsh + lazy-loaded NVM/pyenv; funkcja `wt` (git worktree z fzf) |
 | `starship`  | Prompt Starship (cross-shell, jedyny prompt)            |
 | `nvim`      | Neovim z LazyVim                                        |
 | `aerospace` | Konfiguracja AeroSpace (tiling WM)                      |
 | `karabiner` | Konfiguracja Karabiner-Elements                         |
-| `bin`       | Skrypty w `~/.local/bin` — m.in. `theme` (przełącznik motywu day/night/light) i `herdr-save` (ustawienia herdra → szablon w repo) |
+| `bin`       | Skrypty w `~/.local/bin` — m.in. `theme` (przełącznik motywu day/night/light) |
 | `claude`    | Claude Code — statusline (working dir, kontekst, git, limity API) |
 
 ## Struktura

@@ -196,16 +196,6 @@ _theme_refresh_bat() { export BAT_THEME="$(_theme_bat)"; }
 _theme_refresh_bat
 autoload -Uz add-zsh-hook && add-zsh-hook precmd _theme_refresh_bat
 
-# herdr — motyw jedzie z ~/.config/herdr/config.toml (per-urządzenie, POZA repo),
-# w którym `theme` podmienia linię `name = `. Celowo BEZ HERDR_CONFIG_PATH: serwer
-# herdr zamraża ENV przy starcie, więc herdr odpalony ze starej zakładki albo spoza
-# zsh gubiłby motyw. Tu tylko seed świeżej maszyny (stow bez install.sh/`theme`),
-# żeby herdr nie wystartował na własnych defaultach (prefix ctrl+b, onboarding).
-_herdr_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml"  # herdr honoruje XDG
-[[ -f $_herdr_cfg || ! -f ~/.config/herdr/config.template.toml ]] \
-  || { mkdir -p "${_herdr_cfg:h}" && cp ~/.config/herdr/config.template.toml "$_herdr_cfg" } 2>/dev/null
-unset _herdr_cfg
-
 # SSH agent na maszynach zdalnych — siedzi w .zshenv, bo narzędzia startujące
 # serwer przez nieinteraktywne `ssh <target> <komenda>` nie wykonują .zshrc
 # (szczegóły w komentarzu w zshrc/.zshenv).

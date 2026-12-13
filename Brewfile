@@ -20,8 +20,6 @@ brew "fzf"
 brew "gh"
 # Render markdown on the CLI
 brew "glow"
-# Terminal workspace manager for AI coding agents
-brew "herdr"
 # Lightweight and flexible command-line JSON processor
 brew "jq"
 # Handy way to save and run project-specific commands
