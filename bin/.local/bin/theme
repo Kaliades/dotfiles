@@ -76,6 +76,18 @@ if [ -f "$STARSHIP_TEMPLATE" ]; then
   sed "s/^palette = .*/palette = '$starship_palette'/" "$STARSHIP_TEMPLATE" > "$STARSHIP_ACTIVE"
 fi
 
+# btop — motyw „TTY” = paleta ANSI terminala, więc przełącza się razem z Rexem
+# (nic per-tryb). Config NIE jest w repo: btop przepisuje cały plik przy wyjściu.
+# Tu tylko pilnujemy dwóch kluczy (idempotentnie; brak pliku → seed z defaultu btopa).
+BTOP_CONF="$HOME/.config/btop/btop.conf"
+if command -v btop >/dev/null 2>&1; then
+  [ -f "$BTOP_CONF" ] || { mkdir -p "$(dirname "$BTOP_CONF")"; btop --default-config > "$BTOP_CONF" 2>/dev/null; }
+  if ! grep -q '^color_theme = "TTY"$' "$BTOP_CONF" || ! grep -q '^theme_background = false$' "$BTOP_CONF"; then
+    sed -i '' -e 's/^color_theme = .*/color_theme = "TTY"/' \
+              -e 's/^theme_background = .*/theme_background = false/' "$BTOP_CONF"
+  fi
+fi
+
 # Rex — motyw to ustawienie APLIKACJI (nie init.lua), więc przełączamy go akcjami
 # klienta przez CLI. Rex sam przełącza paletę w locie — bez reloadu i keystroke'ów.
 # Tryb wyglądu ustawiamy jawnie (dark/light), żeby Rex nie szedł za trybem macOS.

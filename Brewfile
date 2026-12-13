@@ -4,6 +4,8 @@ tap "shopify/shopify", trusted: true
 tap "supabase/tap", trusted: true
 # Clone of cat(1) with syntax highlighting and Git integration
 brew "bat"
+# Resource monitor (CPU/RAM/procesy) — w Rexie pod ctrl+space → t (pływający panel)
+brew "btop"
 # General-purpose scripting language
 brew "php"
 # Dependency Manager for PHP
@@ -26,6 +28,8 @@ brew "jq"
 brew "just"
 # Lazier way to manage everything docker
 brew "lazydocker"
+# Spotify w terminalu (playlisty, szukanie, kolejka; wymaga Premium)
+brew "ncspot"
 # Simple terminal UI for git commands
 brew "lazygit"
 # Ambitious Vim-fork focused on extensibility and agility

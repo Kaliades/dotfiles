@@ -106,3 +106,248 @@ rex.action{
   end,
 }
 rex.bind("nav/r", "rotate_split")
+
+-- o w trybie nav: porty — kto słucha na jakim porcie i gdzie, z opcją ubicia.
+-- Dwa źródła: (1) panele Rexa przez metodę terminala `ports` (port → proces →
+-- sesja/panel/cwd), (2) `lsof` dla reszty systemu — łapie serwery, które
+-- przeżyły zamknięcie sesji. Z lsof odsiewamy aplikacje GUI (.app, /System)
+-- i procesy `claude` (ich lokalne porty to nie dev serwery — ubicie = ubicie sesji).
+-- Z CLI: `rex do ports` zwraca samą listę jako JSON (picker działa tylko z klawisza).
+local function collect_ports()
+  local rows, seen = {}, {}
+  local function add(row)
+    local key = row.pid .. ":" .. row.port
+    if not seen[key] then seen[key] = true; rows[#rows + 1] = row end
+  end
+
+  local list = rex.call("session.list") or {}
+  for _, s in ipairs(list.sessions or {}) do
+    -- do cudzej sesji trzeba się podpiąć (inaczej view/ports = conflict); odpinamy po skanie
+    local view = rex.call("session.view", { session_id = s.session_id })
+    local attached = false
+    if not view then
+      local a = rex.call("session.attach", { session_id = s.session_id })
+      view, attached = a and a.view, a ~= nil
+    end
+    view = view or {}
+    for _, w in ipairs(view.windows or {}) do
+      for _, l in ipairs(w.layers or {}) do
+        for _, b in ipairs(l.blocks or {}) do
+          if b.creator_name == "com.superlogical.terminal" then
+            local r = rex.call("block.method",
+              { session_id = s.session_id, block_id = b.block_id, method = "ports" })
+            local procs = {}
+            for _, p in ipairs(r and r.processes or {}) do procs[p.pid] = p end
+            for _, p in ipairs(r and r.ports or {}) do
+              local pr = procs[p.pid] or {}
+              local name = (pr.script or pr.argv0 or pr.name or "?"):match("[^/]+$")
+              if name ~= "claude" then
+                add{ port = p.port, pid = p.pid, name = name, cwd = pr.cwd,
+                     where = (s.label or "?") .. " › " .. (b.label or "panel"),
+                     session_id = s.session_id, block_id = b.block_id }
+              end
+            end
+          end
+        end
+      end
+    end
+    if attached then rex.call("session.detach", { session_id = s.session_id }) end
+  end
+
+  -- reszta systemu: lsof (p = pid, c = komenda, n = adres:port)
+  local ls = rex.exec{ "lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn" }
+  local found, pids, pid, cmd = {}, {}, nil, nil
+  for line in ((ls and ls.stdout) or ""):gmatch("[^\n]+") do
+    local t, v = line:sub(1, 1), line:sub(2)
+    if t == "p" then pid = tonumber(v)
+    elseif t == "c" then cmd = v
+    elseif t == "n" then
+      local port = tonumber(v:match(":(%d+)$"))
+      if port and pid and not seen[pid .. ":" .. port] then
+        found[#found + 1] = { port = port, pid = pid, name = cmd }
+        pids[#pids + 1] = tostring(pid)
+      end
+    end
+  end
+  if #found > 0 then
+    -- pid → { ppid, ścieżka }; helpery aplikacji (np. „Raycast Backend”) mają
+    -- nazwę zamiast ścieżki, więc patrzymy też na rodzica
+    local procs = {}
+    local ps = rex.exec{ "ps", "-axo", "pid=,ppid=,comm=" }
+    for p, pp, path in ((ps and ps.stdout) or ""):gmatch("%s*(%d+)%s+(%d+)%s+([^\n]+)") do
+      procs[tonumber(p)] = { ppid = tonumber(pp), path = path }
+    end
+    local function is_gui(path)
+      return path and (path:find("%.app/") or path:find("^/System/") or path:find("^/usr/"))
+    end
+    for _, f in ipairs(found) do
+      local me = procs[f.pid] or {}
+      local parent = procs[me.ppid or 0] or {}
+      if not is_gui(me.path) and not is_gui(parent.path) and f.name ~= "claude" then
+        f.where = "poza Rexem"
+        add(f)
+      end
+    end
+  end
+
+  table.sort(rows, function(a, b) return a.port < b.port end)
+  return rows
+end
+
+rex.action{
+  name  = "ports",
+  title = "Ports…",
+  description = "Lista portów (panele Rexa + reszta systemu): skocz do panelu albo ubij proces.",
+  run = function(ctx)
+    local rows = collect_ports()
+    -- z CLI (`rex do ports`) bez pickera — sama lista jako JSON
+    if ctx.origin ~= "key" and ctx.origin ~= "palette" then return { ports = rows } end
+    local home = os.getenv("HOME") or ""
+    local items = {}
+    for i, r in ipairs(rows) do
+      local cwd = r.cwd and (" · " .. (r.cwd:sub(1, #home) == home and "~" .. r.cwd:sub(#home + 1) or r.cwd)) or ""
+      items[i] = { id = tostring(i), icon = "terminal",
+                   title = ":" .. r.port .. "  " .. r.name,
+                   subtitle = r.where .. " · pid " .. r.pid .. cwd }
+    end
+
+    local id = rex.ui.pick{ title = "Porty", placeholder = "filtruj po porcie / nazwie / sesji", items = items }
+    if id == nil then return end
+    local r = rows[tonumber(id)]
+
+    local choices = {
+      { id = "term", title = "Ubij :" .. r.port .. " (" .. r.name .. ", pid " .. r.pid .. ")", subtitle = "SIGTERM — grzecznie" },
+      { id = "kill", title = "Ubij siłą", subtitle = "SIGKILL — gdy TERM nie pomógł" },
+    }
+    if r.block_id then
+      table.insert(choices, 1, { id = "go", title = "Przejdź do panelu", subtitle = r.where })
+    end
+    local what = rex.ui.pick{ title = ":" .. r.port .. "  " .. r.name, items = choices }
+    if what == "go" then
+      rex.client.queue("session.select", { session_id = r.session_id })
+      rex.call("session.focus_block", { session_id = r.session_id, block_id = r.block_id })
+    elseif what == "term" or what == "kill" then
+      local res = rex.exec{ "kill", what == "kill" and "-KILL" or "-TERM", tostring(r.pid) }
+      if not (res and res.ok) then
+        error("kill " .. r.pid .. " nie wyszedł: " .. ((res and res.stderr) or "?"), 0)
+      end
+    end
+  end,
+}
+rex.bind("nav/o", "ports")
+
+-- t w trybie nav: monitor CPU/RAM (btop) w pływającym panelu — przełącznik:
+-- nie ma → otwiera; widoczny → minimalizuje; zminimalizowany → przywraca.
+-- btop działa dalej w tle po schowaniu (historia wykresów zostaje).
+rex.action{
+  name  = "monitor",
+  title = "Toggle System Monitor",
+  description = "Pokazuje/chowa btop (CPU, RAM, procesy) w pływającym panelu.",
+  run = function(ctx)
+    local view, err = rex.session.view{}
+    if not view then error(err, 0) end
+
+    local here
+    for _, win in ipairs(view.windows or {}) do
+      for _, layer in ipairs(win.layers or {}) do
+        for _, b in ipairs(layer.blocks or {}) do
+          if b.block_id == ctx.block_id then here = win end
+          if layer.kind == "floating" and b.label == "btop" then
+            if layer.state == "minimized" then
+              rex.session.set_layer_state{ layer_id = layer.layer_id, state = "normal" }
+              rex.session.focus_block{ block_id = b.block_id }
+            else
+              rex.session.set_layer_state{ layer_id = layer.layer_id, state = "minimized" }
+            end
+            return
+          end
+        end
+      end
+    end
+
+    local _, nerr = rex.session.new_layer{
+      window_id = here and here.window_id or view.active_window_id,
+      bounds = { 0.08, 0.08, 0.84, 0.84 },
+      focus = true,
+      layout = rex.layout.block{
+        flavor = "com.superlogical.terminal.shell",
+        label = "btop",
+        options = { command = { "btop" } },
+      },
+    }
+    if nerr then error(nerr, 0) end
+  end,
+}
+rex.bind("nav/t", "monitor")
+
+-- s w trybie nav: muzyka (ncspot) — JEDNA instancja w dedykowanej sesji „music”,
+-- więc nie zduplikuje się jak pływający panel per sesja. Skrót przełącza:
+-- z dowolnej sesji → skok do „music” (tworzy ją z ncspot, jeśli jej nie ma);
+-- z „music” → powrót do sesji, z której przyszedłeś. Po `q` w ncspot zostaje
+-- martwy terminal — następne wciśnięcie sprząta sesję i odpala ncspot od nowa.
+local music_back -- sesja, do której wracamy (żyje do reloadu configu)
+rex.action{
+  name  = "music",
+  title = "Toggle Music (ncspot)",
+  description = "Skacze do sesji „music” z ncspot (tworzy ją w razie potrzeby) i z powrotem.",
+  run = function(ctx)
+    local music
+    for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
+      if s.label == "music" then music = s.session_id end
+    end
+
+    if music and music == ctx.session_id then
+      if music_back then
+        rex.client.queue("session.select", { session_id = music_back })
+      else
+        rex.client.queue("session.previous")
+      end
+      return
+    end
+
+    -- sesja jest, ale ncspot już nie żyje (wyszedłeś `q`) → sprzątnij i utwórz od nowa
+    if music then
+      local view = rex.call("session.view", { session_id = music })
+      if not view then
+        local a = rex.call("session.attach", { session_id = music })
+        view = a and a.view
+      end
+      local alive = false
+      for _, w in ipairs((view or {}).windows or {}) do
+        for _, l in ipairs(w.layers or {}) do
+          for _, b in ipairs(l.blocks or {}) do
+            if b.label == "ncspot" then
+              -- zamknięty terminal zostaje w oknie; żywy = brak `last_exit`
+              local pr = rex.call("block.method",
+                { session_id = music, block_id = b.block_id, method = "process" })
+              if pr and not pr.last_exit then alive = true end
+            end
+          end
+        end
+      end
+      if not alive then
+        rex.call("session.destroy", { session_id = music })
+        music = nil
+      end
+    end
+
+    if not music then
+      local r, err = rex.call("session.create", {
+        label = "music",
+        initial_windows = { {
+          layout = rex.layout.block{
+            flavor = "com.superlogical.terminal.shell",
+            label = "ncspot",
+            options = { command = { "ncspot" } },
+          },
+        } },
+      })
+      if not r then error(err, 0) end
+      music = r.session_id
+    end
+
+    music_back = ctx.session_id
+    rex.client.queue("session.select", { session_id = music })
+  end,
+}
+rex.bind("nav/s", "music")
