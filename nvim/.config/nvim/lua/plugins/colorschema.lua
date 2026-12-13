@@ -1,11 +1,11 @@
--- Motyw nvim: ręczny, lokalny przełącznik spójny z Ghostty — BEZ trybu jasny/ciemny macOS.
+-- Motyw nvim: ręczny, lokalny przełącznik spójny z terminalem (Rex) — BEZ trybu jasny/ciemny macOS.
 --
 -- Stan trzyma plik ~/.config/theme-mode (POZA repo — per-urządzenie, nie leci do gita)
 -- z nazwą colorscheme: "gruvbox", "gruvbox-light" albo "catppuccin-mocha" ("gruvbox-light"
 -- to umowna nazwa = plugin gruvbox + background=light; gruvbox.nvim nie ma osobnego
 -- colorscheme'u dla wariantu jasnego). Zmienia go skrypt
--- ~/.local/bin/theme, który równolegle przepisuje ~/.config/ghostty-theme.local i
--- przeładowuje Ghostty. nvim czyta plik na starcie (VimEnter, po LazyVim) i pollinguje
+-- ~/.local/bin/theme, który równolegle przełącza motyw w Rexie (akcje `rex do`).
+-- nvim czyta plik na starcie (VimEnter, po LazyVim) i pollinguje
 -- co 2 s, więc otwarte instancje przełączają się same po odpaleniu skryptu.
 
 local THEME_FILE = vim.fn.expand("~/.config/theme-mode")
@@ -72,7 +72,7 @@ return {
     },
   },
 
-  -- Plugin Gruvbox (motyw "dzienny" — hard contrast, spójny z Ghostty "Gruvbox Dark Hard")
+  -- Plugin Gruvbox (motyw "dzienny" — hard contrast, spójny z motywem Rexa "Gruvbox Dark Hard")
   {
     "ellisonleao/gruvbox.nvim",
     lazy = false,

@@ -61,8 +61,8 @@ cask "claude-code@latest"
 # Voice and text chat software
 cask "discord"
 cask "font-jetbrains-mono-nerd-font"
-# Terminal emulator that uses platform-native UI and GPU acceleration
-cask "ghostty"
+# Terminal + multiplekser (sesje, panele, agenci) — config w pakiecie rex/
+cask "rex-app"
 # Web browser
 cask "google-chrome"
 # Keyboard customiser

@@ -256,6 +256,9 @@ cmd_stow() {
     [[ -z "$pkg" ]] && continue
     info "Stow: ${BOLD}$pkg${RESET}"
     [[ "$pkg" == "claude" ]] && mkdir -p "$TARGET_DIR/.claude"
+    # Rex może trzymać w ~/.config/rex własne pliki — realny katalog blokuje fold,
+    # stow linkuje tylko init.lua i themes/
+    [[ "$pkg" == "rex" ]] && mkdir -p "$TARGET_DIR/.config/rex"
     if stow -v -d "$DOTFILES_DIR" -t "$TARGET_DIR" "$pkg" 2>&1; then
       ok "$pkg zainstalowany"
     else

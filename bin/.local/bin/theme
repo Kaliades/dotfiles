@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# theme — lokalny przełącznik motywu Ghostty + nvim, BEZ ruszania trybu jasny/ciemny macOS.
+# theme — lokalny przełącznik motywu Rex + nvim + Starship + bat, BEZ ruszania trybu jasny/ciemny macOS.
 #
 # Stan (per-urządzenie, POZA dotfiles/gitem):
 #   ~/.config/theme-mode           → nazwa colorscheme dla nvim (gruvbox / gruvbox-light / catppuccin-mocha)
-#   ~/.config/ghostty-theme.local  → 'theme = ...' include'owane opcjonalnie przez config Ghostty
+#   ~/.config/theme-bat            → nazwa motywu bat (czytana przez .zshrc → BAT_THEME)
+#   Rex.app                        → ustawienia aplikacji (baza `defaults`), zmieniane akcjami `rex do`
 #
 # Użycie: theme [day|night|light|toggle|status]   (bez argumentu = toggle)
 #   day   → Gruvbox Dark Hard   (jasne otoczenie, wysoki kontrast)
@@ -14,14 +15,26 @@
 set -euo pipefail
 
 STATE="$HOME/.config/theme-mode"
-GHOSTTY_LOCAL="$HOME/.config/ghostty-theme.local"
 STARSHIP_TEMPLATE="$HOME/.config/starship.toml"
 STARSHIP_ACTIVE="${XDG_CACHE_HOME:-$HOME/.cache}/starship-active.toml"
 BAT_LOCAL="$HOME/.config/theme-bat"  # czytany przez .zshrc → BAT_THEME
+REX_THEMES="$HOME/.config/rex/themes"  # palety w formacie Ghostty (pakiet rex/)
 
-nvim_day="gruvbox";            ghostty_day="Gruvbox Dark Hard";    starship_day="gruvbox_dark";       bat_day="gruvbox-dark"
-nvim_night="catppuccin-mocha"; ghostty_night="Catppuccin Mocha";   starship_night="catppuccin_mocha"; bat_night="Catppuccin Mocha"
-nvim_light="gruvbox-light";    ghostty_light="Gruvbox Light Hard"; starship_light="gruvbox_light";    bat_light="gruvbox-light"
+nvim_day="gruvbox";            rex_day="Gruvbox Dark Hard";        starship_day="gruvbox_dark";       bat_day="gruvbox-dark"
+nvim_night="catppuccin-mocha"; rex_night="Catppuccin Mocha";       starship_night="catppuccin_mocha"; bat_night="Catppuccin Mocha"
+nvim_light="gruvbox-light";    rex_light="Gruvbox Light Hard";     starship_light="gruvbox_light";    bat_light="gruvbox-light"
+
+# Aktualny motyw Rexa — z bazy `defaults` aplikacji (ID motywu → nazwa; macOS).
+rex_status() {
+  defaults export com.superlogical.rex - 2>/dev/null | python3 -I -c '
+import json, plistlib, sys
+d = plistlib.loads(sys.stdin.buffer.read())
+names = {t["id"]: t["name"] for t in json.loads(d.get("Workspace.customThemes", "[]"))}
+look = lambda k: names.get(d.get(k), d.get(k, "?"))
+mode = d.get("Workspace.appearance", "system")
+print("%s (dark: %s, light: %s)" % (mode, look("Workspace.darkThemeID"), look("Workspace.lightThemeID")))
+' 2>/dev/null || echo '(brak danych)'
+}
 
 current_scheme="$(cat "$STATE" 2>/dev/null || echo "$nvim_night")"
 case "$current_scheme" in
@@ -40,7 +53,7 @@ case "${1:-toggle}" in
   status)
     echo "tryb:     $current"
     echo "nvim:     $current_scheme"
-    echo "ghostty:  $(cat "$GHOSTTY_LOCAL" 2>/dev/null || echo '(default z config)')"
+    echo "rex:      $(rex_status)"
     echo "starship: $(grep -m1 '^palette' "$STARSHIP_ACTIVE" 2>/dev/null || echo '(default z szablonu)')"
     echo "bat:      $(cat "$BAT_LOCAL" 2>/dev/null || echo '(default)')"
     exit 0 ;;
@@ -48,13 +61,12 @@ case "${1:-toggle}" in
 esac
 
 case "$mode" in
-  day)   nvim_scheme="$nvim_day";   ghostty_theme="$ghostty_day";   starship_palette="$starship_day";   bat_theme="$bat_day" ;;
-  night) nvim_scheme="$nvim_night"; ghostty_theme="$ghostty_night"; starship_palette="$starship_night"; bat_theme="$bat_night" ;;
-  light) nvim_scheme="$nvim_light"; ghostty_theme="$ghostty_light"; starship_palette="$starship_light"; bat_theme="$bat_light" ;;
+  day)   nvim_scheme="$nvim_day";   rex_theme="$rex_day";   starship_palette="$starship_day";   bat_theme="$bat_day" ;;
+  night) nvim_scheme="$nvim_night"; rex_theme="$rex_night"; starship_palette="$starship_night"; bat_theme="$bat_night" ;;
+  light) nvim_scheme="$nvim_light"; rex_theme="$rex_light"; starship_palette="$starship_light"; bat_theme="$bat_light" ;;
 esac
 
 printf '%s\n' "$nvim_scheme" > "$STATE"
-printf 'theme = %s\n' "$ghostty_theme" > "$GHOSTTY_LOCAL"
 printf '%s\n' "$bat_theme" > "$BAT_LOCAL"
 
 # Starship — regeneruj aktywny config z szablonu, podmieniając tylko paletę.
@@ -64,11 +76,24 @@ if [ -f "$STARSHIP_TEMPLATE" ]; then
   sed "s/^palette = .*/palette = '$starship_palette'/" "$STARSHIP_TEMPLATE" > "$STARSHIP_ACTIVE"
 fi
 
-# Przeładuj Ghostty (reload_config). Brak CLI do zdalnego sterowania → wysyłamy keystroke
-# Cmd+Shift+, do aktywnej apki. Wymaga RAZ uprawnień Accessibility dla terminala.
-if command -v osascript >/dev/null 2>&1; then
-  osascript -e 'tell application "System Events" to keystroke "," using {command down, shift down}' >/dev/null 2>&1 \
-    || echo "→ naciśnij Cmd+Shift+, w Ghostty, by przeładować motyw terminala"
+# Rex — motyw to ustawienie APLIKACJI (nie init.lua), więc przełączamy go akcjami
+# klienta przez CLI. Rex sam przełącza paletę w locie — bez reloadu i keystroke'ów.
+# Tryb wyglądu ustawiamy jawnie (dark/light), żeby Rex nie szedł za trybem macOS.
+# Nieznana nazwa motywu = exit 1 → importujemy paletę z ~/.config/rex/themes
+# (świeża maszyna) i próbujemy raz jeszcze. Wymaga Remote Control w Rex.app
+# (Settings → General); bez niego / bez działającego Rexa — tylko podpowiedź.
+rex_do() { rex --autostart=false --timeout 3s do "$@" >/dev/null 2>&1; }
+rex_set_theme() {  # $1 = dark|light, $2 = nazwa motywu
+  rex_do "client.setting.themes.$1.palette" value="$2" \
+    || { [ -f "$REX_THEMES/$2" ] && rex_do client.theme.import path="$REX_THEMES/$2" \
+         && rex_do "client.setting.themes.$1.palette" value="$2"; }
+}
+apply_rex() {
+  local scheme=dark; [ "$mode" = light ] && scheme=light
+  rex_set_theme "$scheme" "$rex_theme" && rex_do client.setting.interface.appearance.scheme value="$scheme"
+}
+if command -v rex >/dev/null 2>&1 && ! apply_rex; then
+  echo "→ Rex: nie udało się ustawić motywu (Rex.app nie działa albo brak Remote Control w Settings → General)"
 fi
 
-echo "✓ motyw: $mode  (nvim ≤2 s; starship od razu; bat w nowych shellach)"
+echo "✓ motyw: $mode  (rex/starship od razu; nvim ≤2 s; bat od następnego promptu)"

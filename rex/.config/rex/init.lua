@@ -1,0 +1,17 @@
+-- Rex — config serwera (stowowany jako ~/.config/rex/init.lua).
+--
+-- W Rex 1.0 init.lua obsługuje TYLKO bindy (rex.bind/rex.unbind), tryby (rex.mode),
+-- własne akcje (rex.action) i reguły Program Resume (rex.set("resume.…")).
+-- Wygląd (motyw, font, padding, Option jako Alt) to ustawienia APLIKACJI Rex.app —
+-- trzyma je baza `defaults` (com.superlogical.rex), nie ten plik. Zmienia się je
+-- w Settings albo z CLI akcjami klienta: `rex do client.setting.<id> value=…`
+-- (wymaga Settings → General → Remote Control). Lista: `rex -C <klient> actions`.
+--
+-- Motyw przełącza skrypt `theme` (day/night/light) przez te same akcje; pliki
+-- palet (format Ghostty) leżą obok, w themes/, i `theme` sam je importuje,
+-- gdy Rex ich jeszcze nie zna (świeża maszyna).
+--
+-- Po edycji: `rex config check` (walidacja), `rex config reload` (Rex nie
+-- obserwuje pliku). Mapa klawiszy: `rex keymap`.
+--
+-- Na razie bez własnych bindów — zostają defaulty Rexa (cmd+k = session picker).

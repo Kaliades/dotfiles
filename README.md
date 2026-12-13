@@ -27,7 +27,7 @@ Na maszynie z już zainstalowanym Homebrew i Oh My Zsh wystarczy `brew install s
 
 | Pakiet      | Co zawiera                                              |
 |-------------|---------------------------------------------------------|
-| `ghostty`   | Konfiguracja terminala Ghostty                          |
+| `rex`       | Rex (terminal + multiplekser) — `init.lua` + palety motywów dla `theme` |
 | `git`       | `.gitconfig` (split tożsamości) + Lazygit (język UI) |
 | `zshrc`     | Zsh + Oh My Zsh + lazy-loaded NVM/pyenv; funkcja `wt` (git worktree z fzf) |
 | `starship`  | Prompt Starship (cross-shell, jedyny prompt)            |
@@ -42,8 +42,8 @@ Na maszynie z już zainstalowanym Homebrew i Oh My Zsh wystarczy `brew install s
 Każdy pakiet to katalog odzwierciedlający układ `$HOME`:
 
 ```
-ghostty/
-  .config/ghostty/config    →  ~/.config/ghostty/config
+rex/
+  .config/rex/init.lua      →  ~/.config/rex/init.lua
 
 git/
   .gitconfig                →  ~/.gitconfig
