@@ -10,7 +10,7 @@ Personal dotfiles repository (macOS/Darwin) for Simon Kulinski. Stores configura
 
 Each tool gets its own top-level directory mirroring the home directory layout:
 
-- `rex/` — Rex (terminal + multiplekser) — `.config/rex/init.lua` + `.config/rex/themes/` (palety w formacie Ghostty, źródło importu dla `theme`). `install.sh` robi realny `~/.config/rex` przed stow (bez foldu)
+- `rex/` — Rex (terminal + multiplekser) — `.config/rex/init.lua` + `.config/rex/themes/` (palety w formacie Ghostty, źródło importu dla `theme`). `install.sh` robi realny `~/.config/rex` przed stow (bez foldu). `init.lua` = skróty: ⌘D split best-fit, ⌘⇧R rename sesji, ⌘⇧F/E/M pływające panele, tryb `nav` pod ⌃Space (hjkl fokus, HJKL przesuń, ⌃hjkl resize, `r` = własna akcja Lua `rotate_split` obracająca split, n/p/1–9 karty) — opis w komentarzach pliku
 - `git/` — Git config (`.gitconfig` + `.gitconfig-work`) + Lazygit config (`.config/lazygit/config.yml` — język UI)
 - `zshrc/` — Zsh config (`.zshrc` + `.zshenv`)
 - `claude/` — Claude Code config (`.claude/statusline-command.sh`)
