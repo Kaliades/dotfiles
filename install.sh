@@ -102,6 +102,21 @@ claude_postinstall() {
   fi
 }
 
+# Post-install dla pakietu `rex`: wgraj ~/.config/rex/settings.conf do Rex.app.
+# Skrypt wołany z repo (pakiet `bin` mógł jeszcze nie być zastowowany). Bez działającego
+# Rexa / Remote Control nie failujemy instalacji — tylko podpowiedź.
+rex_postinstall() {
+  if ! command -v rex &>/dev/null; then
+    warn "rex nie znaleziony — pomijam ustawienia Rex.app. Później: ${BOLD}rex-settings apply${RESET}"
+    return 0
+  fi
+  if "$DOTFILES_DIR/bin/.local/bin/rex-settings" apply; then
+    ok "Ustawienia Rex.app wgrane"
+  else
+    warn "Ustawienia Rex.app nie w pełni wgrane — po restarcie Rex.app: ${BOLD}rex-settings apply${RESET}"
+  fi
+}
+
 # ============================================================================
 # Komendy
 # ============================================================================
@@ -266,6 +281,8 @@ cmd_stow() {
     fi
     # Pakiet `claude` wymaga dopięcia statusLine do (niestowowanego) settings.json
     [[ "$pkg" == "claude" ]] && claude_postinstall
+    # Pakiet `rex`: ustawienia Rex.app żyją w `defaults`, nie w plikach — wgraj settings.conf
+    [[ "$pkg" == "rex" ]] && rex_postinstall
   done <<< "$selected"
 }
 

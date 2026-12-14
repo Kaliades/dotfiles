@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# rex-settings — ustawienia Rex.app (font, kursor, karty, powiadomienia…) trzymane w repo.
+#
+# Rex trzyma ustawienia aplikacji w bazie `defaults` (domena com.superlogical.rex), NIE w init.lua
+# (init.lua w Rex 1.0 = tylko bindy/tryby/akcje). Źródłem prawdy jest ~/.config/rex/settings.conf
+# (stowowany z pakietu rex/ — symlink do repo), a ten skrypt synchronizuje go w obie strony.
+#
+# Użycie:
+#   rex-settings apply   repo → Rex: wgraj settings.conf do Rexa
+#   rex-settings diff    pokaż różnice Rex ↔ repo (exit 1 = są różnice)
+#   rex-settings save    Rex → repo: zapisz bieżące ustawienia Rexa do settings.conf
+#
+# Workflow po zmianie czegoś w Settings Rexa: `rex-settings diff` → `rex-settings save` → commit.
+#
+# Dwa rodzaje linii w settings.conf:
+#   <akcja> = <wartość>         akcja `client.setting.<akcja>` przez `rex do` — działa NA ŻYWO;
+#                               wymaga działającego Rex.app z Remote Control (Settings → General)
+#   @<klucz> = <typ> <wartość>  surowy `defaults write` — dla ustawień bez akcji CLI (układ kart,
+#                               sidebar, sam Remote Control…); działa PO RESTARCIE Rex.app
+#
+# Odczyt: Rex nie ma API do czytania ustawień (akcje tylko zapisują), więc `diff`/`save` czytają
+# `defaults` i tłumaczą klucze na akcje tabelą niżej (zweryfikowana empirycznie: akcja → klucz).
+# Klucz spoza tabeli trafia jako `@` — nic nie ginie, ale warto go potem przemapować na akcję.
+# Nazwy wartości: defaults trzyma camelCase (activePanes), akcje snake_case (active_panes) —
+# konwersja automatyczna + wyjątki w enum_value().
+#
+# Poza zakresem (celowo): motyw/paleta i jasny/ciemny (robi to `theme`), stan okien/sesji,
+# typy złożone (lista fallback fontów, preferencje statusów aktywności — blob JSON).
+
+set -euo pipefail
+
+DOMAIN=com.superlogical.rex
+CONF=${REX_SETTINGS_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/settings.conf}
+
+# klucz defaults → "akcja [raw]" (raw = string przepisywany 1:1, bez konwersji camelCase → snake_case)
+action_for() {
+  case "$1" in
+    Workspace.terminalFontName)                  echo "terminal.typography.font raw" ;;
+    Workspace.terminalFontPointSize)             echo "terminal.typography.size" ;;
+    Workspace.terminalAllowsLigatures)           echo "terminal.advanced_fonts.ligatures" ;;
+    Workspace.terminalCursorStyle)               echo "terminal.cursor.style" ;;
+    Workspace.cursorShadersEnabled)              echo "terminal.cursor.shaders" ;;
+    Workspace.cursorShader)                      echo "terminal.cursor.shader" ;;
+    Workspace.terminalSmoothScrolling)           echo "terminal.scrolling.smooth" ;;
+    Workspace.terminalCopyOnSelect)              echo "terminal.selection.copy_on_select" ;;
+    Workspace.terminalSelectionForeground)       echo "terminal.selection.foreground" ;;
+    Workspace.terminalSelectionBackground)       echo "terminal.selection.background" ;;
+    Workspace.terminalSelectionRoundedCorners)   echo "terminal.selection.corners" ;;
+    Workspace.interfaceStyle)                    echo "interface.appearance.style" ;;
+    Workspace.toolbarBehavior)                   echo "interface.toolbar.auto_hide_toolbar" ;;
+    Workspace.tabsFillAvailableSpace)            echo "interface.tab_behavior.fill" ;;
+    Workspace.tabIconColorMode)                  echo "interface.tabs.color" ;;
+    Workspace.tabIconCount)                      echo "interface.tabs.count" ;;
+    Workspace.shellIconTheme)                    echo "interface.tabs.shell_icon_theme" ;;
+    Workspace.paneDensity)                       echo "interface.panes.density" ;;
+    Workspace.balancesSplitsOnCreation)          echo "interface.splits_focus.autobalance" ;;
+    Workspace.animationStyle)                    echo "interface.animation.style" ;;
+    Workspace.notificationPosition)              echo "notifications.overview.position" ;;
+    Workspace.showsProgramActivityDockBadge)     echo "notifications.activity.dock_badge" ;;
+    Workspace.showsProgramActivityNotifications) echo "notifications.activity.system_notifications" ;;
+    Workspace.showsProgramStatusInTabs)          echo "notifications.activity.tab_activity" ;;
+    *) return 1 ;;
+  esac
+}
+
+# wartość enuma z defaults → wartość akcji
+enum_value() {  # $1 = klucz, $2 = wartość
+  case "$1=$2" in
+    Workspace.interfaceStyle=blendTheme) echo glass ;;
+    Workspace.interfaceStyle=useTheme)   echo classic ;;
+    Workspace.shellIconTheme=themed)     echo theme ;;
+    Workspace.shellIconTheme=themedAlt)  echo theme_accent ;;
+    *) printf '%s\n' "$2" | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr 'A-Z-' 'a-z_' ;;
+  esac
+}
+
+# klucze, które NIE są preferencjami do trzymania w repo
+skip_key() {
+  case "$1" in
+    # motyw i jasny/ciemny — należą do `theme` (ID custom motywów są losowe per-maszyna)
+    Workspace.appearance|Workspace.darkThemeID|Workspace.lightThemeID|Workspace.customThemes) return 0 ;;
+    # stan runtime (ostatnia sesja, widziane powiadomienia, zwinięty sidebar, migracje, cache)
+    Workspace.lastFocusedSession|Workspace.programActivitySeen|Workspace.launchKeyboardLayoutID) return 0 ;;
+    Workspace.sidebarCollapsed|Workspace.activityGroupingResetToPriority) return 0 ;;
+    rex.local-server.*|rex.sync.*) return 0 ;;
+    Workspace.*|rex.*) return 1 ;;
+    *) return 0 ;;  # NS*/SU*/Onboarding/RexSync… — systemowe albo stan
+  esac
+}
+
+# klucze najwyższego poziomu domeny (linie z dokładnie 4 spacjami wcięcia)
+list_keys() {
+  defaults read "$DOMAIN" 2>/dev/null | sed -nE 's/^    "?([^" =][^"=]*[^" ])"? = .*/\1/p'
+}
+
+# bieżące ustawienia Rexa jako linie settings.conf (posortowane)
+live_lines() {
+  local key type val act kind
+  list_keys | while IFS= read -r key; do
+    skip_key "$key" && continue
+    type=$(defaults read-type "$DOMAIN" "$key" 2>/dev/null) || continue
+    type=${type#Type is }
+    case "$type" in boolean|integer|float|string) ;; *) continue ;; esac
+    val=$(defaults read "$DOMAIN" "$key")
+    if [ "$type" = boolean ]; then [ "$val" = 1 ] && val=true || val=false; fi
+    if act=$(action_for "$key"); then
+      kind=${act#* }; act=${act%% *}
+      [ "$type" = string ] && [ "$kind" != raw ] && val=$(enum_value "$key" "$val")
+      echo "$act = $val"
+    else
+      case "$type" in boolean) type=bool ;; integer) type=int ;; esac
+      echo "@$key = $type $val"
+    fi
+  done | LC_ALL=C sort
+}
+
+# linie ustawień z settings.conf (bez komentarzy), znormalizowane do "klucz = wartość"
+conf_lines() {
+  [ -f "$CONF" ] || return 0
+  grep -E '^[^#[:space:]]' "$CONF" | sed -E 's/[[:space:]]*=[[:space:]]*/ = /; s/[[:space:]]+$//' | LC_ALL=C sort
+}
+
+cmd_diff() {
+  awk -F' = ' '
+    NR==FNR { r[$1]=$2; next }
+    { l[$1]=$2 }
+    END {
+      for (k in l) if (!(k in r)) { print "+ " k " = " l[k] "   (nowe w Rexie, brak w repo)"; n++ }
+                   else if (r[k] != l[k]) { print "~ " k ": repo=" r[k] " → Rex=" l[k]; n++ }
+      for (k in r) if (!(k in l)) { print "- " k " = " r[k] "   (w repo, brak w Rexie: domyślna albo nie wgrane)"; n++ }
+      if (!n) print "✓ Rex = repo"
+      exit (n > 0)
+    }' <(conf_lines) <(live_lines)
+}
+
+cmd_save() {
+  [ -f "$CONF" ] || { echo "Brak $CONF — zastowuj pakiet rex (./install.sh stow)" >&2; exit 1; }
+  local live tmp new
+  live=$(live_lines)
+  tmp=$(mktemp)
+  # 1. podmień wartości istniejących linii w miejscu (komentarze i kolejność zostają)
+  awk -F' = ' '
+    NR==FNR { l[$1]=$0; next }
+    /^[^#[:space:]]/ { k=$1; sub(/[[:space:]]+$/, "", k); print ((k in l) ? l[k] : $0); next }
+    { print }' <(echo "$live") "$CONF" > "$tmp"
+  # 2. dopisz klucze, których w repo jeszcze nie było
+  new=$(comm -13 <(conf_lines | sed 's/ = .*//') <(echo "$live" | sed 's/ = .*//'))
+  if [ -n "$new" ]; then
+    printf '\n# — dopisane przez `rex-settings save` %s (przenieś do właściwej sekcji)\n' "$(date +%F)" >> "$tmp"
+    echo "$live" | grep -F -f <(echo "$new" | sed 's/$/ = /') >> "$tmp"
+  fi
+  # cat zamiast mv — settings.conf to symlink do repo, mv by go podmienił na zwykły plik
+  cat "$tmp" > "$CONF"; rm -f "$tmp"
+  local gone; gone=$(comm -23 <(conf_lines | sed 's/ = .*//') <(echo "$live" | sed 's/ = .*//'))
+  [ -n "$gone" ] && printf 'Uwaga — w repo, ale brak w Rexie (zostawione bez zmian):\n%s\n' "$gone"
+  echo "✓ zapisano $CONF — sprawdź git diff i zacommituj"
+}
+
+cmd_apply() {
+  [ -f "$CONF" ] || { echo "Brak $CONF — zastowuj pakiet rex (./install.sh stow)" >&2; exit 1; }
+  local line key val fail=0 restart=0
+  # LC_ALL=C sort → linie @ idą pierwsze (w tym rex.client.remoteControl, od którego zależą akcje)
+  while IFS= read -r line; do
+    key=${line%% = *}; val=${line#* = }
+    if [ "${key#@}" != "$key" ]; then
+      key=${key#@}
+      if [ "$(live_value "$key")" != "$val" ]; then
+        defaults write "$DOMAIN" "$key" "-${val%% *}" "${val#* }"; restart=1
+      fi
+    elif ! rex --autostart=false --timeout 3s do "client.setting.$key" value="$val" >/dev/null 2>&1; then
+      echo "✗ $key = $val"; fail=1
+    fi
+  done < <(conf_lines)
+  [ "$restart" = 1 ] && echo "→ zmieniono ustawienia bez akcji CLI (@) — zadziałają po restarcie Rex.app"
+  if [ "$fail" = 1 ]; then
+    echo "→ część akcji nie przeszła: Rex.app nie działa albo brak Remote Control (Settings → General)."
+    echo "  Na świeżej maszynie: zrestartuj Rex.app (Remote Control właśnie wpisany) i odpal ponownie."
+    exit 1
+  fi
+  echo "✓ ustawienia Rexa wgrane z $CONF"
+}
+
+# bieżąca wartość klucza @ w formacie settings.conf ("<typ> <wartość>"), pusta gdy brak
+live_value() {
+  local type val
+  type=$(defaults read-type "$DOMAIN" "$1" 2>/dev/null) || return 0
+  type=${type#Type is }; val=$(defaults read "$DOMAIN" "$1")
+  case "$type" in
+    boolean) [ "$val" = 1 ] && echo "bool true" || echo "bool false" ;;
+    integer) echo "int $val" ;;
+    *) echo "$type $val" ;;
+  esac
+}
+
+case "${1:-diff}" in
+  apply) cmd_apply ;;
+  diff)  cmd_diff ;;
+  save)  cmd_save ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
