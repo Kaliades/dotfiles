@@ -107,13 +107,82 @@ rex.action{
 }
 rex.bind("nav/r", "rotate_split")
 
+-- Lokalne CLI `rex` z poziomu akcji. Rex.app odpala akcje z TEGO pliku na Macu,
+-- ale `rex.call` idzie do serwera, który ma bieżącą sesję — na zdalnym hoście
+-- (np. vibe) trafia tam. `rex.exec` startuje zawsze na Macu, więc `rex api call`
+-- bez -S trafia w lokalny serwer (~25 ms na wywołanie). Serwer wbudowany w Rex.app
+-- ma ubogi PATH (bez /opt/homebrew/bin), więc gołe "rex" nie istnieje — próbujemy
+-- pełnych ścieżek: binarka z aplikacji, potem brew, potem PATH. Pierwsza działająca
+-- zostaje zapamiętana.
+local REX_BINS = {
+  "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex",
+  "/opt/homebrew/bin/rex",
+  "/usr/local/bin/rex",
+  "rex",
+}
+local rex_bin
+local function run_rex(tail)
+  local r, err
+  for _, bin in ipairs(rex_bin and { rex_bin } or REX_BINS) do
+    local argv = { bin } -- bez table.unpack (Lua w Rexie go nie ma)
+    for _, a in ipairs(tail) do argv[#argv + 1] = a end
+    r, err = rex.exec(argv, { timeout = 10 })
+    if r then rex_bin = bin; break end -- nil = programu nie ma, próbuj dalej
+  end
+  return r, err
+end
+local function local_call(method, args)
+  local tail = { "--autostart=false", "api", "call", method }
+  if args then tail[#tail + 1] = rex.json.encode(args) end
+  local r, err = run_rex(tail)
+  if not r then return nil, err end
+  if not r.ok then return nil, (r.stderr ~= "" and r.stderr or ("exit " .. r.code)) end
+  return rex.json.decode(r.stdout)
+end
+
+-- Komendy na zdalnym hoście. Ta wersja Rexa nie ma jeszcze rex.exec.session ani
+-- metody API do uruchomienia komendy, więc idziemy zwykłym ssh z Maca: endpoint
+-- hosta (`ssh://[user@]host[:port]`) bierzemy z `rex hosts list` po etykiecie albo
+-- ID z ctx.server. ssh czyta ~/.ssh/config (klucze, agent), BatchMode = nigdy nie
+-- pyta, ClearAllForwardings = nie próbuje drugi raz stawiać LocalForwardów.
+local function ssh_base(server)
+  local r, err = run_rex({ "hosts", "list", "--json" })
+  if not (r and r.ok) then return nil, "rex hosts list: " .. tostring(err or r.stderr) end
+  for _, h in ipairs((rex.json.decode(r.stdout) or {}).hosts or {}) do
+    local host = h.host or {}
+    if host.label == server or host.id == server then
+      for _, ep in ipairs(host.endpoints or {}) do
+        local target, port = ep:match("^ssh://([^:/]+):?(%d*)")
+        if target then
+          local argv = { "/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes",
+                         "-o", "ConnectTimeout=5" }
+          if port ~= "" then argv[#argv + 1] = "-p"; argv[#argv + 1] = port end
+          argv[#argv + 1] = target
+          return argv
+        end
+      end
+      return nil, "host „" .. server .. "” nie ma adresu ssh://"
+    end
+  end
+  return nil, "nie znam hosta „" .. tostring(server) .. "” (rex hosts list)"
+end
+local function ssh_exec(base, cmd)
+  local argv = {}
+  for _, a in ipairs(base) do argv[#argv + 1] = a end
+  argv[#argv + 1] = cmd
+  return rex.exec(argv, { timeout = 15 })
+end
+
 -- o w trybie nav: porty — kto słucha na jakim porcie i gdzie, z opcją ubicia.
 -- Dwa źródła: (1) panele Rexa przez metodę terminala `ports` (port → proces →
 -- sesja/panel/cwd), (2) `lsof` dla reszty systemu — łapie serwery, które
 -- przeżyły zamknięcie sesji. Z lsof odsiewamy aplikacje GUI (.app, /System)
 -- i procesy `claude` (ich lokalne porty to nie dev serwery — ubicie = ubicie sesji).
+-- Na zdalnym hoście (ctx.server, np. vibe) wszystko dzieje się TAM: panele z serwera
+-- hosta, reszta systemu przez `ss` po ssh (Linux, bez lsof), kill też po ssh —
+-- inaczej PID z vibe trafiłby w przypadkowy proces na Macu.
 -- Z CLI: `rex do ports` zwraca samą listę jako JSON (picker działa tylko z klawisza).
-local function collect_ports()
+local function collect_ports(ctx)
   local rows, seen = {}, {}
   local function add(row)
     local key = row.pid .. ":" .. row.port
@@ -152,6 +221,28 @@ local function collect_ports()
       end
     end
     if attached then rex.call("session.detach", { session_id = s.session_id }) end
+  end
+
+  -- reszta systemu na zdalnym hoście: `ss -ltnpH` (Linux). Kolumny: stan, kolejki,
+  -- adres:port, peer, users:(("nazwa",pid=N,fd=M)). Cudze procesy nie mają pid → pomijamy.
+  if ctx.server then
+    local base, err = ssh_base(ctx.server)
+    if not base then error(err, 0) end
+    local res = ssh_exec(base, "ss -ltnpH")
+    if not (res and res.ok) then
+      error("ss na " .. ctx.server .. " nie wyszło: " .. ((res and res.stderr) or "?"), 0)
+    end
+    for line in res.stdout:gmatch("[^\n]+") do
+      local addr = line:match("^%S+%s+%S+%s+%S+%s+(%S+)")
+      local port = addr and tonumber(addr:match(":(%d+)$"))
+      local name, pid = line:match('users:%(%("([^"]+)",pid=(%d+)')
+      pid = tonumber(pid)
+      if port and pid and name ~= "claude" then
+        add{ port = port, pid = pid, name = name, where = "poza Rexem" }
+      end
+    end
+    table.sort(rows, function(a, b) return a.port < b.port end)
+    return rows, base
   end
 
   -- reszta systemu: lsof (p = pid, c = komenda, n = adres:port)
@@ -199,7 +290,7 @@ rex.action{
   title = "Ports…",
   description = "Lista portów (panele Rexa + reszta systemu): skocz do panelu albo ubij proces.",
   run = function(ctx)
-    local rows = collect_ports()
+    local rows, ssh = collect_ports(ctx)
     -- z CLI (`rex do ports`) bez pickera — sama lista jako JSON
     if ctx.origin ~= "key" and ctx.origin ~= "palette" then return { ports = rows } end
     local home = os.getenv("HOME") or ""
@@ -211,7 +302,7 @@ rex.action{
                    subtitle = r.where .. " · pid " .. r.pid .. cwd }
     end
 
-    local id = rex.ui.pick{ title = "Porty", placeholder = "filtruj po porcie / nazwie / sesji", items = items }
+    local id = rex.ui.pick{ title = ctx.server and ("Porty — " .. ctx.server) or "Porty", placeholder = "filtruj po porcie / nazwie / sesji", items = items }
     if id == nil then return end
     local r = rows[tonumber(id)]
 
@@ -227,7 +318,10 @@ rex.action{
       rex.client.queue("session.select", { session_id = r.session_id })
       rex.call("session.focus_block", { session_id = r.session_id, block_id = r.block_id })
     elseif what == "term" or what == "kill" then
-      local res = rex.exec{ "kill", what == "kill" and "-KILL" or "-TERM", tostring(r.pid) }
+      local sig = what == "kill" and "-KILL" or "-TERM"
+      local res -- PID z hosta → kill TYLKO na hoście (nigdy fallback na Maca)
+      if ssh then res = ssh_exec(ssh, "kill " .. sig .. " " .. r.pid)
+      else res = rex.exec{ "kill", sig, tostring(r.pid) } end
       if not (res and res.ok) then
         error("kill " .. r.pid .. " nie wyszedł: " .. ((res and res.stderr) or "?"), 0)
       end
@@ -293,31 +387,6 @@ rex.bind("nav/t", "monitor")
 -- zawsze na maszynie z tym plikiem, a `rex api call` bez -S trafia w lokalny serwer
 -- (~25 ms na wywołanie, niezauważalne). ID sesji są globalne (UUID), więc klient
 -- przełącza się między sesją lokalną a zdalną zwykłym `session.select`.
--- Serwer wbudowany w Rex.app ma ubogi PATH (bez /opt/homebrew/bin), więc gołe "rex"
--- nie istnieje — próbujemy pełnych ścieżek: binarka z aplikacji, potem brew, potem PATH.
--- Pierwsza działająca zostaje zapamiętana.
-local REX_BINS = {
-  "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex",
-  "/opt/homebrew/bin/rex",
-  "/usr/local/bin/rex",
-  "rex",
-}
-local rex_bin
-local function local_call(method, args)
-  local tail = { "--autostart=false", "api", "call", method }
-  if args then tail[#tail + 1] = rex.json.encode(args) end
-  local r, err
-  for _, bin in ipairs(rex_bin and { rex_bin } or REX_BINS) do
-    local argv = { bin } -- bez table.unpack (Lua w Rexie go nie ma)
-    for _, a in ipairs(tail) do argv[#argv + 1] = a end
-    r, err = rex.exec(argv, { timeout = 10 })
-    if r then rex_bin = bin; break end -- nil = programu nie ma, próbuj dalej
-  end
-  if not r then return nil, err end
-  if not r.ok then return nil, (r.stderr ~= "" and r.stderr or ("exit " .. r.code)) end
-  return rex.json.decode(r.stdout)
-end
-
 local music_back -- sesja, do której wracamy (żyje do reloadu configu)
 rex.action{
   name  = "music",
@@ -390,6 +459,24 @@ rex.bind("nav/s", "music")
 -- linia = komenda, jak w `:` w ncspot). rex.exec startuje na Macu, więc pilot
 -- działa także z sesji na zdalnym hoście. ncspot nie działa → komunikat w Rexie.
 -- Tryb stały (jak nav): klikasz ile chcesz, Esc/Enter wychodzi.
+-- Gniazdo IPC: komenda = linia tekstu; po połączeniu ncspot sam wysyła linię JSON
+-- ze stanem (mode Playing/Paused/…, playable = utwór). exit 3 = ncspot nie działa.
+local NCSPOT_SH = 'sock="/tmp/ncspot-$(id -u)/ncspot.sock"; [ -S "$sock" ] || exit 3; '
+local function ncspot_send(cmd)
+  local r, err = rex.exec({ "/bin/sh", "-c",
+    NCSPOT_SH .. 'printf "%s\\n" "$1" | /usr/bin/nc -U -w 1 "$sock" >/dev/null',
+    "sh", cmd }, { timeout = 3 })
+  if not r then error(err, 0) end
+  if r.code == 3 then error("ncspot nie działa (⌃Space → s go odpali)", 0) end
+end
+local function ncspot_status() -- nil, gdy ncspot nie działa
+  local r = rex.exec({ "/bin/sh", "-c",
+    NCSPOT_SH .. '(sleep 0.3) | /usr/bin/nc -U -w 1 "$sock" | head -n 1' }, { timeout = 3 })
+  if not (r and r.ok) or r.stdout == "" then return nil end
+  local ok, st = pcall(rex.json.decode, r.stdout)
+  return ok and st or nil
+end
+
 rex.action{
   name  = "player_cmd",
   title = "ncspot: komenda",
@@ -397,14 +484,41 @@ rex.action{
   run = function(ctx, args)
     local cmd = args and args.cmd
     if not cmd then error("brak argumentu cmd", 0) end
-    local r, err = rex.exec({ "/bin/sh", "-c",
-      'sock="/tmp/ncspot-$(id -u)/ncspot.sock"; [ -S "$sock" ] || exit 3; '
-      .. 'printf "%s\\n" "$1" | /usr/bin/nc -U -w 1 "$sock" >/dev/null',
-      "sh", cmd }, { timeout = 3 })
-    if not r then error(err, 0) end
-    if r.code == 3 then error("ncspot nie działa (⌃Space → s go odpali)", 0) end
+    ncspot_send(cmd)
   end,
 }
+
+-- M w trybie nav: okienko z tym, co gra + pauza/wznów, następny, poprzedni.
+-- Po wyborze zamyka się razem z trybem nav (od razu wracasz do pracy). Resztę
+-- (głośność, przewijanie, shuffle/repeat) ma tryb „player” pod m.
+rex.action{
+  name  = "player_menu",
+  title = "Music…",
+  description = "Pokazuje, co gra w ncspot, i pozwala nim sterować z listy.",
+  run = function(ctx)
+    local st = ncspot_status()
+    if not st then error("ncspot nie działa (⌃Space → s go odpali)", 0) end
+    local mode = type(st.mode) == "table" and next(st.mode) or st.mode
+    local t = st.playable or {}
+    local playing = mode == "Playing"
+    local now = t.title and ((playing and "▶ " or "⏸ ") .. t.title
+      .. (t.artists and (" — " .. table.concat(t.artists, ", ")) or "")) or "Nic nie gra"
+
+    local items = {
+      { id = "playpause", title = playing and "⏸  Pauza" or "▶  Wznów", subtitle = t.album },
+      { id = "next",      title = "⏭  Następny utwór" },
+      { id = "previous",  title = "⏮  Poprzedni utwór" },
+    }
+    -- wyjście z trybu nav — kolejka klienta rusza po zakończeniu akcji, więc po
+    -- wyborze (albo Esc w okienku) od razu wracasz do pracy, bez dodatkowego Esc
+    rex.client.queue("client.mode.exit")
+
+    local id = rex.ui.pick{ title = now, placeholder = "pauza, następny, poprzedni", items = items }
+    if id ~= nil then ncspot_send(id) end
+  end,
+}
+rex.bind("nav/shift+m", "player_menu")
+
 rex.mode("player", { exclusive = true })
 rex.bind("nav/m", "client.mode.enter", { name = "player" })
 rex.bind("player/escape", "client.mode.exit")
