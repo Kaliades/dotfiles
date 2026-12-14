@@ -13,7 +13,7 @@ return {
       local ft = vim.bo[buf].filetype
       -- auto-save tylko dla tego, co cię boli
       return vim.tbl_contains(
-        { "css", "scss", "less", "html", "twig", "javascript", "javascriptreact", "typescript", "typescriptreact", "vue" },
+        { "css", "scss", "less", "html", "twig", "php", "javascript", "javascriptreact", "typescript", "typescriptreact", "vue" },
         ft
       )
     end,

@@ -39,6 +39,12 @@ path=(
   $path
 )
 
+# Xdebug (brew: shivammathur/extensions/xdebug@X.Y) — tryb debug, startuje TYLKO na żądanie
+# (XDEBUG_TRIGGER=1 php plik.php / XDEBUG_SESSION w przeglądarce), więc na co dzień nie spowalnia.
+# Env zamiast .ini: formuła kasuje i odtwarza *xdebug*.ini przy każdym upgradzie, a env przeżywa
+# też przeskok wersji PHP. Port 9003 i start_with_request (=trigger w trybie debug) to defaulty.
+export XDEBUG_MODE=debug
+
 # ============================================================================
 # NVM — lazy loading (~400ms szybszy start)
 # ============================================================================

@@ -1,6 +1,9 @@
 tap "nikitabobko/tap", trusted: true
 tap "oven-sh/bun", trusted: true
 tap "shopify/shopify", trusted: true
+tap "shivammathur/extensions", trusted: true
+# Wymagany przez formuły z shivammathur/extensions (zależność budowania)
+tap "shivammathur/php", trusted: true
 tap "supabase/tap", trusted: true
 # Clone of cat(1) with syntax highlighting and Git integration
 brew "bat"
@@ -10,6 +13,8 @@ brew "btop"
 brew "php"
 # Dependency Manager for PHP
 brew "composer"
+# Xdebug dla PHP — wersja MUSI pasować do `php` powyżej; po przeskoku PHP (8.6 → 8.7) podbij @X.Y
+brew "shivammathur/extensions/xdebug@8.6"
 # Reference implementation for the Development Containers specification
 brew "devcontainer"
 # Modern, maintained replacement for ls
@@ -88,4 +93,6 @@ cask "superwhisper"
 npm "corepack"
 npm "pnpm"
 npm "typescript-language-server"
+# LSP PHP dla Claude Code (plugin php-lsp@claude-plugins-official)
+npm "intelephense"
 npm "typescript"
