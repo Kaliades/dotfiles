@@ -285,6 +285,39 @@ rex.bind("nav/t", "monitor")
 -- z dowolnej sesji → skok do „music” (tworzy ją z ncspot, jeśli jej nie ma);
 -- z „music” → powrót do sesji, z której przyszedłeś. Po `q` w ncspot zostaje
 -- martwy terminal — następne wciśnięcie sprząta sesję i odpala ncspot od nowa.
+--
+-- Muzyka gra ZAWSZE na Macu, także gdy skrót wciśniesz w sesji na zdalnym hoście
+-- (np. vibe). Rex.app odpala akcję lokalnie, ale `rex.call` idzie do serwera, który
+-- ma bieżącą sesję — na remote utworzyłby „music” tam (bez ncspot i bez dźwięku).
+-- Dlatego wszystkie wywołania idą przez lokalne CLI: `rex.exec` startuje komendę
+-- zawsze na maszynie z tym plikiem, a `rex api call` bez -S trafia w lokalny serwer
+-- (~25 ms na wywołanie, niezauważalne). ID sesji są globalne (UUID), więc klient
+-- przełącza się między sesją lokalną a zdalną zwykłym `session.select`.
+-- Serwer wbudowany w Rex.app ma ubogi PATH (bez /opt/homebrew/bin), więc gołe "rex"
+-- nie istnieje — próbujemy pełnych ścieżek: binarka z aplikacji, potem brew, potem PATH.
+-- Pierwsza działająca zostaje zapamiętana.
+local REX_BINS = {
+  "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex",
+  "/opt/homebrew/bin/rex",
+  "/usr/local/bin/rex",
+  "rex",
+}
+local rex_bin
+local function local_call(method, args)
+  local tail = { "--autostart=false", "api", "call", method }
+  if args then tail[#tail + 1] = rex.json.encode(args) end
+  local r, err
+  for _, bin in ipairs(rex_bin and { rex_bin } or REX_BINS) do
+    local argv = { bin } -- bez table.unpack (Lua w Rexie go nie ma)
+    for _, a in ipairs(tail) do argv[#argv + 1] = a end
+    r, err = rex.exec(argv, { timeout = 10 })
+    if r then rex_bin = bin; break end -- nil = programu nie ma, próbuj dalej
+  end
+  if not r then return nil, err end
+  if not r.ok then return nil, (r.stderr ~= "" and r.stderr or ("exit " .. r.code)) end
+  return rex.json.decode(r.stdout)
+end
+
 local music_back -- sesja, do której wracamy (żyje do reloadu configu)
 rex.action{
   name  = "music",
@@ -292,7 +325,7 @@ rex.action{
   description = "Skacze do sesji „music” z ncspot (tworzy ją w razie potrzeby) i z powrotem.",
   run = function(ctx)
     local music
-    for _, s in ipairs((rex.call("session.list") or {}).sessions or {}) do
+    for _, s in ipairs((local_call("session.list") or {}).sessions or {}) do
       if s.label == "music" then music = s.session_id end
     end
 
@@ -307,9 +340,9 @@ rex.action{
 
     -- sesja jest, ale ncspot już nie żyje (wyszedłeś `q`) → sprzątnij i utwórz od nowa
     if music then
-      local view = rex.call("session.view", { session_id = music })
+      local view = local_call("session.view", { session_id = music })
       if not view then
-        local a = rex.call("session.attach", { session_id = music })
+        local a = local_call("session.attach", { session_id = music })
         view = a and a.view
       end
       local alive = false
@@ -318,7 +351,7 @@ rex.action{
           for _, b in ipairs(l.blocks or {}) do
             if b.label == "ncspot" then
               -- zamknięty terminal zostaje w oknie; żywy = brak `last_exit`
-              local pr = rex.call("block.method",
+              local pr = local_call("block.method",
                 { session_id = music, block_id = b.block_id, method = "process" })
               if pr and not pr.last_exit then alive = true end
             end
@@ -326,13 +359,13 @@ rex.action{
         end
       end
       if not alive then
-        rex.call("session.destroy", { session_id = music })
+        local_call("session.destroy", { session_id = music })
         music = nil
       end
     end
 
     if not music then
-      local r, err = rex.call("session.create", {
+      local r, err = local_call("session.create", {
         label = "music",
         initial_windows = { {
           layout = rex.layout.block{
