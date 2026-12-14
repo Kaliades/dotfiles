@@ -384,3 +384,37 @@ rex.action{
   end,
 }
 rex.bind("nav/s", "music")
+
+-- m w trybie nav: tryb „player” — pilot do ncspot BEZ przełączania się do niego.
+-- Komendy idą przez gniazdo IPC ncspota (/tmp/ncspot-<uid>/ncspot.sock, tekst
+-- linia = komenda, jak w `:` w ncspot). rex.exec startuje na Macu, więc pilot
+-- działa także z sesji na zdalnym hoście. ncspot nie działa → komunikat w Rexie.
+-- Tryb stały (jak nav): klikasz ile chcesz, Esc/Enter wychodzi.
+rex.action{
+  name  = "player_cmd",
+  title = "ncspot: komenda",
+  description = "Wysyła komendę (np. playpause, next) do działającego ncspota.",
+  run = function(ctx, args)
+    local cmd = args and args.cmd
+    if not cmd then error("brak argumentu cmd", 0) end
+    local r, err = rex.exec({ "/bin/sh", "-c",
+      'sock="/tmp/ncspot-$(id -u)/ncspot.sock"; [ -S "$sock" ] || exit 3; '
+      .. 'printf "%s\\n" "$1" | /usr/bin/nc -U -w 1 "$sock" >/dev/null',
+      "sh", cmd }, { timeout = 3 })
+    if not r then error(err, 0) end
+    if r.code == 3 then error("ncspot nie działa (⌃Space → s go odpali)", 0) end
+  end,
+}
+rex.mode("player", { exclusive = true })
+rex.bind("nav/m", "client.mode.enter", { name = "player" })
+rex.bind("player/escape", "client.mode.exit")
+rex.bind("player/enter", "client.mode.exit")
+for key, cmd in pairs({
+  space = "playpause",
+  l = "next", h = "previous",          -- następny / poprzedni utwór
+  k = "volup 5", j = "voldown 5",      -- głośność ±5%
+  f = "seek +10s", b = "seek -10s", -- przewiń ±10 s
+  s = "shuffle", r = "repeat",         -- przełączniki
+}) do
+  rex.bind("player/" .. key, "player_cmd", { cmd = cmd })
+end
