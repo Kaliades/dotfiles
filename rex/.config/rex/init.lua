@@ -461,7 +461,11 @@ rex.bind("nav/s", "music")
 -- Tryb stały (jak nav): klikasz ile chcesz, Esc/Enter wychodzi.
 -- Gniazdo IPC: komenda = linia tekstu; po połączeniu ncspot sam wysyła linię JSON
 -- ze stanem (mode Playing/Paused/…, playable = utwór). exit 3 = ncspot nie działa.
-local NCSPOT_SH = 'sock="/tmp/ncspot-$(id -u)/ncspot.sock"; [ -S "$sock" ] || exit 3; '
+-- Nowsze ncspoty nazywają gniazdo ncspot.<PID>.sock (starsze: ncspot.sock) —
+-- bierzemy gniazdo żywego procesu, żeby nie trafić w martwe po crashu.
+local NCSPOT_SH = 'd="/tmp/ncspot-$(id -u)"; sock=""; '
+  .. 'for p in $(/usr/bin/pgrep -x ncspot); do [ -S "$d/ncspot.$p.sock" ] && { sock="$d/ncspot.$p.sock"; break; }; done; '
+  .. '[ -n "$sock" ] || sock="$d/ncspot.sock"; [ -S "$sock" ] || exit 3; '
 local function ncspot_send(cmd)
   local r, err = rex.exec({ "/bin/sh", "-c",
     NCSPOT_SH .. 'printf "%s\\n" "$1" | /usr/bin/nc -U -w 1 "$sock" >/dev/null',
