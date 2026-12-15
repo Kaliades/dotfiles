@@ -88,6 +88,8 @@ cask "orbstack"
 cask "raycast"
 # Music streaming service
 cask "spotify"
+# System monitor in the menu bar
+cask "stats"
 # Dictation tool including LLM reformatting
 cask "superwhisper"
 npm "corepack"
