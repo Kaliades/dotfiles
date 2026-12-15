@@ -84,8 +84,6 @@ cask "mos"
 cask "obsidian"
 # Replacement for Docker Desktop
 cask "orbstack"
-# Control your tools with a few keystrokes
-cask "raycast"
 # Music streaming service
 cask "spotify"
 # System monitor in the menu bar
